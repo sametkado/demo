@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Short Polling vs Long Polling - İnteraktif Canlı Demo</title>
+    <!-- Modern Tailwind CSS CDN ile zengin UI tasarımı -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        /* Terminal stili log satırları için monospace font */
+        .log-container {
+            font-family: 'Fira Code', 'Courier New', Courier, monospace;
+        }
+        /* Grid hücrelerindeki el sıkışma animasyonları için */
+        @keyframes pulse-fast {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.15); opacity: 0.8; }
+        }
+        .pulse-activity {
+            animation: pulse-fast 0.6s ease-in-out;
+        }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-height-screen pb-12">
+
+    <!-- Header -->
+    <header class="bg-slate-950 border-b border-slate-800 py-6 px-8 mb-8">
+        <div class="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-teal-400 flex items-center gap-3">
+                    <i class="fa-solid fa-circle-nodes"></i> Real-Time İletişim Simülatörü
+                </h1>
+                <p class="text-slate-400 text-sm mt-1">Short Polling ve Long Polling mekanizmalarını istemci-sunucu katmanında canlı olarak gözlemleyin.</p>
+            </div>
+            <div class="flex items-center gap-3">
+                <button id="btn-add-message" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 px-5 rounded-lg shadow-lg flex items-center gap-2 transition-all active:scale-95">
+                    <i class="fa-solid fa-plus"></i> Sunucuya Yeni Veri Ekle
+                </button>
+                <button id="btn-clear-all" class="bg-slate-800 hover:bg-slate-700 text-slate-300 py-2.5 px-4 rounded-lg border border-slate-700 transition-all text-sm">
+                    Verileri Sıfırla
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace Grid -->
+    <main class="max-w-7xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-2 gap-8">
+
+        <!-- LEFT COLUMN: SHORT POLLING COMPONENT -->
+        <section class="bg-slate-950 rounded-2xl border border-slate-800 p-6 flex flex-col justify-between shadow-2xl">
+            <div>
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold text-rose-400 flex items-center gap-2">
+                        <span class="w-3 h-3 bg-rose-500 rounded-full inline-block animate-ping"></span> Short Polling (3sn Sabit)
+                    </h2>
+                    <div class="flex gap-2">
+                        <button id="btn-toggle-short" class="bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold py-1.5 px-3.5 rounded-md transition-all">
+                            Durdur
+                        </button>
+                    </div>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed mb-6">
+                    İstemci her 3 saniyede bir koşulsuz istek gönderir. Sunucu veri yoksa <span class="text-rose-400 font-semibold">"Boş (HTTP 200)"</span> döner ve bağlantı hemen kapanır.
+                </p>
+
+                <!-- Simulated Live View Card -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6 relative overflow-hidden">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">İstemci-Sunucu Durumu</span>
+                        <span id="short-conn-state" class="text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400">BOŞTA</span>
+                    </div>
+                    <div class="flex justify-around items-center h-24">
+                        <div class="text-center">
+                            <i class="fa-solid fa-laptop text-3xl text-slate-400"></i>
+                            <div class="text-xs mt-1 font-semibold text-slate-300">İstemci</div>
+                        </div>
+                        <div class="flex-grow mx-4 flex flex-col justify-center items-center">
+                            <!-- Animated Packet -->
+                            <div id="short-packet" class="h-1 w-full bg-slate-800 rounded relative overflow-hidden">
+                                <div id="short-packet-ball" class="absolute h-3 w-3 bg-rose-500 rounded-full -top-1 left-0 hidden"></div>
+                            </div>
+                            <span id="short-packet-label" class="text-[10px] text-slate-500 mt-2 font-mono h-4">Sessiz</span>
+                        </div>
+                        <div class="text-center">
+                            <i class="fa-solid fa-server text-3xl text-slate-400"></i>
+                            <div class="text-xs mt-1 font-semibold text-slate-300">Sunucu DB</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Analytical Counters -->
+                <div class="grid grid-cols-3 gap-4 mb-6 text-center">
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                        <div class="text-[10px] text-slate-400 uppercase tracking-wider">Toplam İstek</div>
+                        <div id="count-short-requests" class="text-2xl font-bold font-mono text-slate-100 mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 border-rose-950">
+                        <div class="text-[10px] text-rose-400 uppercase tracking-wider">Boş Yanıt (Header Yükü)</div>
+                        <div id="count-short-empty" class="text-2xl font-bold font-mono text-rose-400 mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 border-emerald-950">
+                        <div class="text-[10px] text-emerald-400 uppercase tracking-wider">Alınan Veri</div>
+                        <div id="count-short-data" class="text-2xl font-bold font-mono text-emerald-400 mt-1">0</div>
+                    </div>
+                </div>
+
+                <!-- Technical Code Visualizer -->
+                <div class="mb-6">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">Çalışan Kod Yapısı</span>
+                    <pre class="bg-slate-900 border border-slate-800 p-3 rounded-lg overflow-x-auto text-[11px] font-mono text-slate-300"><code>setInterval(async () => {
+  const res = await fetch('/api/messages');
+  const data = await res.json(); // Anında döner
+}, 3000);</code></pre>
+                </div>
+            </div>
+
+            <!-- Terminal Network Logs -->
+            <div>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">Canlı Ağ Günlükleri (Network Log)</span>
+                <div id="short-logs" class="bg-slate-900 border border-slate-800 p-4 rounded-xl h-52 overflow-y-auto text-xs space-y-2 font-mono scrollbar-thin scrollbar-thumb-slate-800">
+                    <div class="text-slate-500">[Sistem] Short Polling başlatıldı...</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- RIGHT COLUMN: LONG POLLING COMPONENT -->
+        <section class="bg-slate-950 rounded-2xl border border-slate-800 p-6 flex flex-col justify-between shadow-2xl">
+            <div>
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-xl font-bold text-teal-400 flex items-center gap-2">
+                        <span class="w-3 h-3 bg-teal-500 rounded-full inline-block animate-ping"></span> Long Polling (Bağlantı Askıda)
+                    </h2>
+                    <div class="flex gap-2">
+                        <button id="btn-toggle-long" class="bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold py-1.5 px-3.5 rounded-md transition-all">
+                            Durdur
+                        </button>
+                    </div>
+                </div>
+                <p class="text-xs text-slate-400 leading-relaxed mb-6">
+                    İstemci istek atar. Sunucu yeni veri gelene kadar bağlantıyı <span class="text-teal-400 font-semibold">açık tutar (Pending)</span>. Veri geldiği an yanıt döner, bağlantı biter bitmez yenisi açılır.
+                </p>
+
+                <!-- Simulated Live View Card -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-6 relative overflow-hidden">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-bold text-slate-500 uppercase tracking-wider">İstemci-Sunucu Durumu</span>
+                        <span id="long-conn-state" class="text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400">BOŞTA</span>
+                    </div>
+                    <div class="flex justify-around items-center h-24">
+                        <div class="text-center">
+                            <i class="fa-solid fa-laptop text-3xl text-slate-400"></i>
+                            <div class="text-xs mt-1 font-semibold text-slate-300">İstemci</div>
+                        </div>
+                        <div class="flex-grow mx-4 flex flex-col justify-center items-center">
+                            <!-- Animated Packet -->
+                            <div id="long-packet" class="h-1 w-full bg-slate-800 rounded relative overflow-hidden">
+                                <div id="long-packet-ball" class="absolute h-3 w-3 bg-teal-500 rounded-full -top-1 left-0 hidden"></div>
+                            </div>
+                            <span id="long-packet-label" class="text-[10px] text-slate-500 mt-2 font-mono h-4">Sessiz</span>
+                        </div>
+                        <div class="text-center">
+                            <i class="fa-solid fa-server text-3xl text-slate-400"></i>
+                            <div class="text-xs mt-1 font-semibold text-slate-300">Sunucu DB</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Live Analytical Counters -->
+                <div class="grid grid-cols-3 gap-4 mb-6 text-center">
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+                        <div class="text-[10px] text-slate-400 uppercase tracking-wider">Toplam İstek</div>
+                        <div id="count-long-requests" class="text-2xl font-bold font-mono text-slate-100 mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 border-teal-950">
+                        <div class="text-[10px] text-teal-400 uppercase tracking-wider">Zaman Aşımı (Timeout)</div>
+                        <div id="count-long-timeout" class="text-2xl font-bold font-mono text-teal-400 mt-1">0</div>
+                    </div>
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-3 border-emerald-950">
+                        <div class="text-[10px] text-emerald-400 uppercase tracking-wider">Alınan Veri</div>
+                        <div id="count-long-data" class="text-2xl font-bold font-mono text-emerald-400 mt-1">0</div>
+                    </div>
+                </div>
+
+                <!-- Technical Code Visualizer -->
+                <div class="mb-6">
+                    <span class="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">Çalışan Kod Yapısı</span>
+                    <pre class="bg-slate-900 border border-slate-800 p-3 rounded-lg overflow-x-auto text-[11px] font-mono text-slate-300"><code>async function poll() {
+  const res = await fetch('/api/messages');
+  const data = await res.json(); // Sunucu bekletir!
+  poll(); // Yanıt ulaştığı an yeni istek açılır
+}</code></pre>
+                </div>
+            </div>
+
+            <!-- Terminal Network Logs -->
+            <div>
+                <span class="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">Canlı Ağ Günlükleri (Network Log)</span>
+                <div id="long-logs" class="bg-slate-900 border border-slate-800 p-4 rounded-xl h-52 overflow-y-auto text-xs space-y-2 font-mono scrollbar-thin scrollbar-thumb-slate-800">
+                    <div class="text-slate-500">[Sistem] Long Polling başlatıldı...</div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Queue & Simulation Parameters -->
+    <section class="max-w-7xl mx-auto px-4 mt-8">
+        <div class="bg-slate-950 rounded-2xl border border-slate-800 p-6 shadow-2xl">
+            <h3 class="text-lg font-bold text-slate-200 mb-4 flex items-center gap-2">
+                <i class="fa-solid fa-database text-teal-500"></i> Sunucu Veri Havuzu (Database Queue State)
+            </h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <!-- Data List State -->
+                <div class="md:col-span-2 bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <div class="flex justify-between items-center mb-3">
+                        <span class="text-xs font-bold text-slate-400 uppercase tracking-wider">Kuyruktaki Güncel Mesajlar</span>
+                        <span id="queue-badge" class="bg-teal-900/40 text-teal-400 text-xs px-2 py-0.5 rounded border border-teal-800">0 Yeni Mesaj</span>
+                    </div>
+                    <div id="db-queue-list" class="flex flex-wrap gap-2 h-20 items-center justify-start content-center text-slate-400 text-xs italic">
+                        Henüz yeni veri yok. "Sunucuya Yeni Veri Ekle" butonuna basarak kuyruğa veri gönderebilirsiniz.
+                    </div>
+                </div>
+                <!-- Network Explanation Panel -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div>
+                        <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Ders İpucu</span>
+                        <p class="text-xs text-slate-400 leading-relaxed">
+                            Butona bastığınızda, Short Polling kullanan istemcinin en geç 3 saniye içinde veriyi çektiğini; Long Polling kullanan istemcinin ise veriyi <strong>milisaniyeler içinde</strong> (anlık) yakaladığını öğrencilere gösterin.
+                        </p>
+                    </div>
+                    <div class="text-[11px] text-teal-500 font-mono mt-2">
+                        * Long Polling timeout süresi 15sn olarak ayarlanmıştır.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Simulation Logic JavaScript -->
+    <script>
+        // DB ve State Yönetimi
+        const state = {
+            dbQueue: [],
+            shortPolling: true,
+            longPolling: true,
+            // Short Polling İstatistikleri
+            shortMetrics: {
+                requests: 0,
+                empty: 0,
+                data: 0
+            },
+            // Long Polling İstatistikleri
+            longMetrics: {
+                requests: 0,
+                timeout: 0,
+                data: 0
+            },
+            // Aktif Long Poll bağlantısı referansı (simüle edilmiş)
+            activeLongPoll: null,
+            longTimeoutId: null
+        };
+
+        // DOM Elementleri
+        const elements = {
+            btnAddMessage: document.getElementById('btn-add-message'),
+            btnClearAll: document.getElementById('btn-clear-all'),
+            dbQueueList: document.getElementById('db-queue-list'),
+            queueBadge: document.getElementById('queue-badge'),
+            
+            // Short
+            btnToggleShort: document.getElementById('btn-toggle-short'),
+            shortConnState: document.getElementById('short-conn-state'),
+            shortPacketBall: document.getElementById('short-packet-ball'),
+            shortPacketLabel: document.getElementById('short-packet-label'),
+            countShortRequests: document.getElementById('count-short-requests'),
+            countShortEmpty: document.getElementById('count-short-empty'),
+            countShortData: document.getElementById('count-short-data'),
+            shortLogs: document.getElementById('short-logs'),
+
+            // Long
+            btnToggleLong: document.getElementById('btn-toggle-long'),
+            longConnState: document.getElementById('long-conn-state'),
+            longPacketBall: document.getElementById('long-packet-ball'),
+            longPacketLabel: document.getElementById('long-packet-label'),
+            countLongRequests: document.getElementById('count-long-requests'),
+            countLongTimeout: document.getElementById('count-long-timeout'),
+            countLongData: document.getElementById('count-long-data'),
+            longLogs: document.getElementById('long-logs')
+        };
+
+        // Helper: Log Yazma
+        function addLog(container, message, type = 'info') {
+            const time = new Date().toLocaleTimeString();
+            let color = 'text-slate-400';
+            if (type === 'success') color = 'text-emerald-400 font-semibold';
+            if (type === 'error') color = 'text-rose-400';
+            if (type === 'warning') color = 'text-amber-400';
+            if (type === 'pending') color = 'text-sky-400 animate-pulse';
+
+            const logElement = document.createElement('div');
+            logElement.className = `${color} border-b border-slate-900/60 pb-1`;
+            logElement.innerHTML = `<span class="text-slate-600">[${time}]</span> ${message}`;
+            container.appendChild(logElement);
+            container.scrollTop = container.scrollHeight;
+        }
+
+        // Simüle Edilmiş Paket Animasyonu
+        function animatePacket(type, direction = 'req', duration = 800) {
+            const ball = type === 'short' ? elements.shortPacketBall : elements.longPacketBall;
+            const label = type === 'short' ? elements.shortPacketLabel : elements.longPacketLabel;
+
+            ball.classList.remove('hidden');
+            if (direction === 'req') {
+                label.innerText = "İstek Gönderiliyor (HTTP GET)";
+                ball.style.transition = 'none';
+                ball.style.left = '0%';
+                setTimeout(() => {
+                    ball.style.transition = `left ${duration}ms linear`;
+                    ball.style.left = '95%';
+                }, 20);
+            } else {
+                label.innerText = "Yanıt Alınıyor (HTTP Response)";
+                ball.style.transition = 'none';
+                ball.style.left = '95%';
+                setTimeout(() => {
+                    ball.style.transition = `left ${duration}ms linear`;
+                    ball.style.left = '0%';
+                }, 20);
+            }
+
+            setTimeout(() => {
+                ball.classList.add('hidden');
+                label.innerText = "Bağlantı Kapatıldı";
+            }, duration + 50);
+        }
+
+        // UI Güncellemeleri
+        function updateDbUI() {
+            if (state.dbQueue.length === 0) {
+                elements.dbQueueList.innerHTML = `<span class="text-slate-500 italic">Veritabanında iletilmemiş yeni veri bulunmuyor.</span>`;
+                elements.queueBadge.innerText = "0 Yeni Mesaj";
+                elements.queueBadge.className = "bg-slate-900 text-slate-400 text-xs px-2 py-0.5 rounded border border-slate-800";
+            } else {
+                elements.queueBadge.innerText = `${state.dbQueue.length} Yeni Veri Bekliyor`;
+                elements.queueBadge.className = "bg-teal-900/40 text-teal-400 text-xs px-2 py-0.5 rounded border border-teal-800 animate-pulse";
+                elements.dbQueueList.innerHTML = '';
+                state.dbQueue.forEach((msg, idx) => {
+                    const el = document.createElement('span');
+                    el.className = 'bg-slate-800 text-teal-400 border border-slate-700 font-mono text-[11px] py-1 px-2.5 rounded shadow-sm';
+                    el.innerText = `${msg.id}: ${msg.content}`;
+                    elements.dbQueueList.appendChild(el);
+                });
+            }
+        }
+
+        // ================= SHORT POLLING SIMULATION =================
+        let shortIntervalId = null;
+
+        function runShortPollStep() {
+            if (!state.shortPolling) return;
+
+            // 1. İstek Aşaması
+            state.shortMetrics.requests++;
+            elements.countShortRequests.innerText = state.shortMetrics.requests;
+            
+            elements.shortConnState.innerText = "İSTEK ATILDI";
+            elements.shortConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-rose-950 text-rose-400 border border-rose-800";
+            
+            addLog(elements.shortLogs, "HTTP GET /api/messages isteği atıldı.", 'info');
+            animatePacket('short', 'req', 600);
+
+            // Sunucu Yanıtı Simülasyonu (600ms sonra ulaşır)
+            setTimeout(() => {
+                // Sunucu gelen isteğe elindeki veri durumuna göre anında yanıt verir
+                const dataIndex = state.dbQueue.findIndex(item => !item.deliveredToShort);
+                
+                animatePacket('short', 'res', 600);
+
+                setTimeout(() => {
+                    if (dataIndex !== -1) {
+                        // Veri var
+                        const dataItem = state.dbQueue[dataIndex];
+                        dataItem.deliveredToShort = true;
+                        
+                        state.shortMetrics.data++;
+                        elements.countShortData.innerText = state.shortMetrics.data;
+                        
+                        addLog(elements.shortLogs, `HTTP 200 OK - Güncel Veri Alındı! -> ID: ${dataItem.id} (${dataItem.content})`, 'success');
+                        
+                        // İletilen verileri temizle
+                        cleanDbQueue();
+                    } else {
+                        // Veri yok
+                        state.shortMetrics.empty++;
+                        elements.countShortEmpty.innerText = state.shortMetrics.empty;
+                        addLog(elements.shortLogs, "HTTP 200 OK - Sunucuda yeni veri yok (Boş yanıt döndü)", 'error');
+                    }
+
+                    elements.shortConnState.innerText = "BAĞLANTI KAPATILDI (Idle)";
+                    elements.shortConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400";
+                }, 600);
+
+            }, 700);
+        }
+
+        function startShortPolling() {
+            state.shortPolling = true;
+            elements.btnToggleShort.innerText = "Durdur";
+            elements.btnToggleShort.className = "bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold py-1.5 px-3.5 rounded-md transition-all";
+            addLog(elements.shortLogs, "Short Polling zamanlayıcısı başlatıldı (Aralık: 3sn)", 'warning');
+            runShortPollStep();
+            shortIntervalId = setInterval(runShortPollStep, 3500); // 3.5 saniyede bir döner
+        }
+
+        function stopShortPolling() {
+            state.shortPolling = false;
+            elements.btnToggleShort.innerText = "Başlat";
+            elements.btnToggleShort.className = "bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-3.5 rounded-md transition-all";
+            if (shortIntervalId) clearInterval(shortIntervalId);
+            addLog(elements.shortLogs, "Short Polling durduruldu.", 'warning');
+            elements.shortConnState.innerText = "DURDURULDU";
+            elements.shortConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-500";
+        }
+
+
+        // ================= LONG POLLING SIMULATION =================
+        function startLongPollStep() {
+            if (!state.longPolling) return;
+
+            state.longMetrics.requests++;
+            elements.countLongRequests.innerText = state.longMetrics.requests;
+
+            elements.longConnState.innerText = "BAĞLANTI BEKLİYOR (Pending)";
+            elements.longConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-800 animate-pulse";
+            
+            addLog(elements.longLogs, "HTTP GET /api/subscribe (Long Poll) isteği açıldı. Sunucu bekliyor...", 'pending');
+            animatePacket('long', 'req', 600);
+
+            // Sunucuda isteğin askıda tutulmasını simüle eden bir Promise/Callback oluşturuyoruz
+            state.activeLongPoll = {
+                resolve: (dataItem) => {
+                    // Veri geldiğinde tetiklenecek
+                    if (state.longTimeoutId) clearTimeout(state.longTimeoutId);
+                    
+                    animatePacket('long', 'res', 600);
+                    
+                    setTimeout(() => {
+                        state.longMetrics.data++;
+                        elements.countLongData.innerText = state.longMetrics.data;
+                        
+                        addLog(elements.longLogs, `HTTP 200 OK - Bekleyen bağlantı üzerinden veri anında ulaştı! -> ID: ${dataItem.id}`, 'success');
+                        
+                        elements.longConnState.innerText = "BAĞLANTI SONLANDI";
+                        elements.longConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400";
+                        
+                        state.activeLongPoll = null;
+                        cleanDbQueue();
+
+                        // En kritik özellik: Yanıt ulaştığı an yeni Long Poll isteği başlatılır!
+                        setTimeout(startLongPollStep, 200); 
+                    }, 600);
+                },
+                reject: () => {
+                    // Zaman aşımı durumunda tetiklenecek
+                    state.longMetrics.timeout++;
+                    elements.countLongTimeout.innerText = state.longMetrics.timeout;
+                    
+                    animatePacket('long', 'res', 600);
+                    
+                    setTimeout(() => {
+                        addLog(elements.longLogs, "HTTP 204 No Content - 15 saniyelik zaman aşımı doldu. Bağlantı tazeleniyor.", 'warning');
+                        
+                        elements.longConnState.innerText = "TIMEOUT - BAĞLANTI TAZELE";
+                        elements.longConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800";
+                        
+                        state.activeLongPoll = null;
+                        
+                        // Zaman aşımından hemen sonra yeni Long Poll açılır
+                        setTimeout(startLongPollStep, 200);
+                    }, 600);
+                }
+            };
+
+            // 15 saniyelik Long Polling Timeout Koruması
+            state.longTimeoutId = setTimeout(() => {
+                if (state.activeLongPoll) {
+                    state.activeLongPoll.reject();
+                }
+            }, 15000);
+        }
+
+        function startLongPolling() {
+            state.longPolling = true;
+            elements.btnToggleLong.innerText = "Durdur";
+            elements.btnToggleLong.className = "bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold py-1.5 px-3.5 rounded-md transition-all";
+            addLog(elements.longLogs, "Long Polling döngüsü başlatıldı (Timeout: 15sn)", 'warning');
+            startLongPollStep();
+        }
+
+        function stopLongPolling() {
+            state.longPolling = false;
+            elements.btnToggleLong.innerText = "Başlat";
+            elements.btnToggleLong.className = "bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold py-1.5 px-3.5 rounded-md transition-all";
+            
+            if (state.longTimeoutId) clearTimeout(state.longTimeoutId);
+            if (state.activeLongPoll) {
+                state.activeLongPoll = null;
+            }
+            
+            addLog(elements.longLogs, "Long Polling durduruldu.", 'warning');
+            elements.longConnState.innerText = "DURDURULDU";
+            elements.longConnState.className = "text-xs font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-500";
+        }
+
+        // ================= DATABASE / QUEUE OPERATIONS =================
+        let msgIdCounter = 1;
+
+        elements.btnAddMessage.addEventListener('click', () => {
+            const newMsg = {
+                id: `MSG-${String(msgIdCounter++).padStart(3, '0')}`,
+                content: `Canlı Veri Paketi #${msgIdCounter - 1}`,
+                deliveredToShort: false,
+                deliveredToLong: false
+            };
+
+            state.dbQueue.push(newMsg);
+            updateDbUI();
+
+            // Sınıfta göstereceğiniz asıl can alıcı an:
+            // Eğer aktif bir bekleyen Long Poll bağlantısı varsa, veriyi görür görmez anında tüketir!
+            if (state.activeLongPoll) {
+                addLog(elements.longLogs, `Sunucuya yeni veri düştü. Bekleyen açık bağlantı tetikleniyor!`, 'info');
+                newMsg.deliveredToLong = true;
+                
+                // Bekleyen Long Poll'un resolve callback'ini tetikle
+                const tempResolve = state.activeLongPoll.resolve;
+                tempResolve(newMsg);
+            } else {
+                addLog(elements.longLogs, `Sunucuya yeni veri düştü ancak bekleyen Long Poll bağlantısı bulunamadı.`, 'error');
+            }
+
+            // Short polling o sırada uykuda olabilir veya bir sonraki tick'i bekler.
+            addLog(elements.shortLogs, `Sunucuya yeni veri düştü. İstemcinin sorgu aralığı bekleniyor...`, 'info');
+        });
+
+        // Hem short hem de long tarafından çekilmiş verileri kuyruktan güvenle temizler
+        function cleanDbQueue() {
+            state.dbQueue = state.dbQueue.filter(item => !(item.deliveredToShort && item.deliveredToLong));
+            updateDbUI();
+        }
+
+        // Genel Resetleme
+        elements.btnClearAll.addEventListener('click', () => {
+            state.dbQueue = [];
+            state.shortMetrics = { requests: 0, empty: 0, data: 0 };
+            state.longMetrics = { requests: 0, timeout: 0, data: 0 };
+            
+            elements.countShortRequests.innerText = "0";
+            elements.countShortEmpty.innerText = "0";
+            elements.countShortData.innerText = "0";
+            
+            elements.countLongRequests.innerText = "0";
+            elements.countLongTimeout.innerText = "0";
+            elements.countLongData.innerText = "0";
+
+            elements.shortLogs.innerHTML = `<div class="text-slate-500">[Sistem] Veriler sıfırlandı.</div>`;
+            elements.longLogs.innerHTML = `<div class="text-slate-500">[Sistem] Veriler sıfırlandı.</div>`;
+            
+            updateDbUI();
+            addLog(elements.shortLogs, "Veriler sıfırlandı.", "warning");
+            addLog(elements.longLogs, "Veriler sıfırlandı.", "warning");
+        });
+
+        // Toggle Butonları Dinleyicileri
+        elements.btnToggleShort.addEventListener('click', () => {
+            if (state.shortPolling) stopShortPolling();
+            else startShortPolling();
+        });
+
+        elements.btnToggleLong.addEventListener('click', () => {
+            if (state.longPolling) stopLongPolling();
+            else startLongPolling();
+        });
+
+        // Sayfa Yüklenince Simülasyonu Başlat
+        window.addEventListener('load', () => {
+            startShortPolling();
+            startLongPolling();
+            updateDbUI();
+        });
+    </script>
+</body>
+</html>
